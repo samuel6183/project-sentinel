@@ -1,5 +1,10 @@
 # Project Sentinel | Financial Transaction Risk Intelligence
 
+![Focus](https://img.shields.io/badge/Focus-Payment%20Risk-17698a) ![Scope](https://img.shields.io/badge/Scope-Simulation%20Research-405c87) ![Stack](https://img.shields.io/badge/Stack-Python-0d766e)
+
+**Explore:** [Research paper](RESEARCH_PAPER.md) · [Model comparison](research/experiment_history.md) · [Run locally](#explore-and-reproduce)
+
+
 **Independent simulation research · 31 distinct seeds · 3.1 million generated fictional attempts**
 
 [Read the research paper](RESEARCH_PAPER.md) · [Full manuscript](research/Project_Sentinel_Research_Paper.txt) · [Explore Python notebook](notebooks/sentinel_analysis.ipynb) · [Citation](CITATION.cff)
