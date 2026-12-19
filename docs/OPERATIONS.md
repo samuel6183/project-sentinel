@@ -43,7 +43,7 @@ All changes are transactional per batch. Same event ID and canonical payload is 
 
 ## Normalized source contract
 
-Fields are intentionally minimal. **Only synthetic or authorized pseudonymized exports should be used; the pilot is not cleared for live records.** Integrations must use an organization's approved read-only APIs or exports. No proprietary Taurus, Apex, Avaya, Zendesk or payment provider APIs are implemented.
+Fields are intentionally minimal. **Only synthetic or authorized pseudonymized exports should be used; the pilot is not cleared for live records.** Integrations must use an organization's approved read-only APIs or exports. No proprietary Taurus, Apex or Avaya APIs are implemented. Optional Paystack and Zendesk sandbox snapshot adapters are described in [the integration guide](INTEGRATIONS.md); they have fixture tests only.
 
 | Field | Definition |
 |---|---|
@@ -104,7 +104,7 @@ Before live enterprise use: obtain source-system permissions and data protection
 ## Roadmap
 
 1. Pilot (implemented): synthetic source events, idempotent ingest, reconciliation, explainable queue, case assignment/review, audit, exports, experimental amount anomaly.
-2. Integration proof: connect one **authorized** provider sandbox and one case system API; implement lifecycle-aware mapping, scheduler and health metrics.
+2. Integration proof: fixture-tested Paystack and Zendesk sandbox adapters are implemented; validate against **authorized** test accounts, then implement lifecycle-aware mapping, scheduler and health metrics.
 3. Controlled production: PostgreSQL, broker/scheduler (e.g., Kafka/Airflow if throughput warrants), organizational identity, tenant isolation, calibrated fraud models, resilience and compliance review.
 4. Business evaluation: measure reviewed case precision/recall, investigation time, reconciliation coverage, false positives and actual handling costs against the team's baseline.
 

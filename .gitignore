@@ -8,4 +8,7 @@ data/*.sqlite3
 outputs/*.csv
 outputs/*.json
 outputs/*.png
-\ndata/*.sqlite3-wal\ndata/*.sqlite3-shm\n
+data/*.sqlite3-wal
+data/*.sqlite3-shm
+data/*.jsonl
+demo_site/assets/fixture.json

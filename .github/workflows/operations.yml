@@ -13,3 +13,5 @@ jobs:
       - run: pip install -r requirements-ops.txt
       - run: python -m unittest discover -s tests_ops -v
       - run: node --check sentinel_ops/static/app.js
+      - run: python -m demo_site.generate_fixture
+      - run: node tests_ops/test_public_demo.cjs
