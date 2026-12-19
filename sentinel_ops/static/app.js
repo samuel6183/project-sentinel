@@ -46,14 +46,15 @@ async function openCase(cid){try{const d=await json("/api/cases/"+encodeURICompo
  }catch(e){report(e)}}
 $("actionForm").onsubmit=async e=>{e.preventDefault();try{await json("/api/cases/"+current.id+"/action","POST",{action:$("action").value,note:$("note").value,revision:current.revision});await load();await openCase(current.id)}catch(err){set("detailError",err.message)}};
 $("closeDetail").onclick=()=>$("detail").close();
+async function pipeline(prefix="pipeline"){try{const d=await json("/api/pipeline");const host=$(prefix+"Metrics"),body=$(prefix+"Rows");host.replaceChildren();body.replaceChildren();for(const [k,label] of [["attempts","Recorded runs"],["accepted","Accepted"],["rejected","Rejected"],["replays","Replay events"]]){const n=elem("div",undefined,"metric");n.append(elem("span",label),elem("strong",Number(d.metrics[k]).toLocaleString()));host.append(n)}for(const r of d.attempts){const tr=elem("tr");for(const x of [r.id,r.kind,r.status,r.input_count,r.inserted,r.replays,r.new_cases,r.error_code||"—",r.finished_at])tr.append(elem("td",x));body.append(tr)}}catch(e){report(e)}}
 async function audit(){try{const rows=await json("/api/audit");$("auditRows").replaceChildren();for(const r of rows){const tr=elem("tr");for(const x of [r.at,r.actor,r.action,r.case_id||"—",r.details])tr.append(elem("td",x));tr.lastChild.className="wrap";$("auditRows").append(tr)}}catch(e){report(e)}}
-$("loginForm").onsubmit=async e=>{e.preventDefault();token=$("token").value.trim();try{me=await json("/api/me");$("token").value="";$("login").hidden=true;$("workspace").hidden=false;$("signOut").hidden=false;set("identity",me.name+" · "+me.role);$("navOverview").hidden=me.role==="ingest";$("navIngest").hidden=me.role!=="ingest";$("navAudit").hidden=me.role!=="auditor";$("seedDemo").hidden=!me.demo;nav(me.role==="ingest"?"ingestion":"overview");if(me.role!=="ingest")await load()}catch(err){token="";set("authError",err.message)}};
+$("loginForm").onsubmit=async e=>{e.preventDefault();token=$("token").value.trim();try{me=await json("/api/me");$("token").value="";$("login").hidden=true;$("workspace").hidden=false;$("signOut").hidden=false;set("identity",me.name+" · "+me.role);$("navOverview").hidden=me.role==="ingest";$("navIngest").hidden=me.role!=="ingest";$("navAudit").hidden=me.role!=="auditor";$("seedDemo").hidden=!me.demo;nav(me.role==="ingest"?"ingestion":"overview");if(me.role!=="ingest")await load();else await pipeline()}catch(err){token="";set("authError",err.message)}};
 $("signOut").onclick=()=>location.reload();
 $("navOverview").onclick=()=>{if(me&&me.role!=="ingest"){nav("overview");load()}};
-$("navIngest").onclick=()=>nav("ingestion");
-$("navAudit").onclick=()=>{nav("audit");audit()};
-$("reloadAudit").onclick=audit;$("refresh").onclick=load;$("filter").onchange=load;$("search").onchange=load;
+$("navIngest").onclick=()=>{nav("ingestion");pipeline()};$("reloadPipeline").onclick=()=>pipeline();
+$("navAudit").onclick=()=>{nav("audit");audit();pipeline("auditPipeline")};
+$("reloadAudit").onclick=()=>{audit();pipeline("auditPipeline")};$("refresh").onclick=load;$("filter").onchange=load;$("search").onchange=load;
 $("export").onclick=async()=>{try{const r=await api("/api/export"),url=URL.createObjectURL(await r.blob()),a=elem("a");a.href=url;a.download="sentinel-case-snapshot.csv";a.click();URL.revokeObjectURL(url)}catch(e){report(e)}};
-async function send(path,payload){try{set("ingestResult",JSON.stringify(await json(path,"POST",payload),null,2))}catch(e){set("ingestResult",e.message)}}
+async function send(path,payload){try{set("ingestResult",JSON.stringify(await json(path,"POST",payload),null,2))}catch(e){set("ingestResult",e.message)}finally{await pipeline()}}
 $("submitEvents").onclick=()=>{try{send("/api/events",JSON.parse($("payload").value))}catch(e){set("ingestResult","Invalid JSON: "+e.message)}};
 $("seedDemo").onclick=()=>send("/api/demo");$("sweep").onclick=()=>send("/api/sweep");

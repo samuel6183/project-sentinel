@@ -2,13 +2,15 @@
 
 ![Focus](https://img.shields.io/badge/Focus-Payment%20Risk-17698a) ![Scope](https://img.shields.io/badge/Scope-Simulation%20Research-405c87) ![Stack](https://img.shields.io/badge/Stack-Python-0d766e)
 
-## Sentinel Operations — operational pilot (v0.2)
+## Sentinel Operations — operational pilot (v0.3)
 
 Sentinel now has a separate, runnable investigation application that consolidates synthetic ledger, provider, support and employee adjustment events. It adds reconciliation signals, an authenticated risk queue, analyst/reviewer disposition, an audit trail and CSV export while retaining all original financial crime research.
 
 **[Launch the public interactive demonstration](https://sentinel-operations-demo.enchantingmixer.chatgpt.site)** — fictional data and session-local case workflow; no real financial records or server-side production access.
 
 Read-only Paystack and Zendesk sandbox snapshot adapters are now available. They are validated against mocked HTTP fixtures, not live test accounts. [Integration guide](docs/INTEGRATIONS.md).
+
+**Monitored ingestion:** the private inbox runner validates full snapshots, retries transient failures, skips identical acknowledged files and logs accepted/rejected server attempts. [Pipeline operations guide](docs/PIPELINE_OPERATIONS.md).
 
 **Run the local demo:**
 

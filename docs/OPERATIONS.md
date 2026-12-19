@@ -39,7 +39,7 @@ Generic source exports (CSV / JSONL) or authorized HTTP event client
     -> role-restricted local investigation dashboard
 ```
 
-All changes are transactional per batch. Same event ID and canonical payload is a replay; same ID and different content fails the entire batch. A sweep checks all reference groups for overdue missing counterpart records. Ingestion evaluates affected groups immediately. No background service is assumed; schedule the adapter and sweep externally. CSV/JSONL chunks commit independently; repeat the file to safely replay earlier chunks if a later chunk fails.
+All changes are transactional per batch. The new [monitored pipeline runner](PIPELINE_OPERATIONS.md) validates complete files, records replay/rejection outcomes and provides batch monitoring for authorized operators. Same event ID and canonical payload is a replay; same ID and different content fails the entire batch. A sweep checks all reference groups for overdue missing counterpart records. Ingestion evaluates affected groups immediately. The monitored inbox runner can poll at a configured interval; schedule or supervise it externally for unattended execution. CSV/JSONL chunks commit independently; repeat the file to safely replay earlier chunks if a later chunk fails.
 
 ## Normalized source contract
 

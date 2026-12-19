@@ -12,3 +12,5 @@ data/*.sqlite3-wal
 data/*.sqlite3-shm
 data/*.jsonl
 demo_site/assets/fixture.json
+data/inbox/
+data/receipts/

@@ -4,7 +4,8 @@ import csv
 import json
 import os
 from pathlib import Path
-import urllib.request
+import httpx
+from .inbox import endpoint
 from .engine import canonical
 
 
@@ -28,14 +29,13 @@ def read_events(path):
 
 
 def send(base, token, path, data=None):
-    headers = {"Authorization":"Bearer "+token}
-    body = None
-    if data is not None:
-        headers["Content-Type"] = "application/json"
-        body = json.dumps(data).encode()
-    req = urllib.request.Request(base.rstrip("/")+path, data=body, method="POST", headers=headers)
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return json.load(resp)
+    if path not in {"/api/events","/api/sweep"}:
+        raise ValueError("Unsupported ingestion endpoint")
+    with httpx.Client(timeout=60,follow_redirects=False) as client:
+        r=client.post(endpoint(base)+path,headers={"Authorization":"Bearer "+token},
+                      json=data,follow_redirects=False)
+        if r.status_code!=200:raise RuntimeError(f"Ingestion endpoint returned HTTP {r.status_code}")
+        return r.json()
 
 
 def main():

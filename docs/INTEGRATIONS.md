@@ -52,7 +52,7 @@ python -m unittest discover -s tests_ops -v
 node --check demo_site/assets/app.js
 ```
 
-Connector tests use HTTP transport fixtures, verify pagination, deny live Paystack records and check consistent pseudonymization and failure handling. No live credentials or real source data were accessed.
+Connector tests use HTTP transport fixtures, verify pagination, deny live Paystack records and check consistent pseudonymization and failure handling. No live credentials or real source data were accessed. The monitored inbox and batch-attempt history are documented in [Pipeline operations](PIPELINE_OPERATIONS.md).
 
 API references (reviewed 20 Dec 2026):
 - [Paystack Transactions API](https://docs-v2.paystack.com/api/transaction/)

@@ -32,7 +32,7 @@ def load_users():
 def create_app(path=None, users=None, demo=False):
     path = Path(path or os.environ.get("SENTINEL_DB", "data/sentinel_ops.sqlite3"))
     users = load_users() if users is None else users
-    app = FastAPI(title="Sentinel Operations", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Sentinel Operations", version="0.3.0", docs_url=None, redoc_url=None)
     anomaly = demo_anomaly if demo else None
     static = Path(__file__).parent / "static"
     app.mount("/assets", StaticFiles(directory=static), name="assets")
@@ -72,6 +72,11 @@ def create_app(path=None, users=None, demo=False):
     @app.get("/health")
     def health():
         return {"status": "ok", "mode": "synthetic-demo" if demo else "local-pilot"}
+
+    @app.get("/api/pipeline")
+    def pipeline(authorization: str | None = Header(default=None)):
+        identity(authorization, {"ingest","auditor"})
+        return engine.pipeline_status(path)
 
     @app.get("/api/me")
     def me(authorization: str | None = Header(default=None)):

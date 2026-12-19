@@ -8,9 +8,9 @@ const set=(id,text)=>$(id).textContent=text;
 let fixture=null, demo=null;
 async function ensureDemo(){
  if(!fixture){const r=await fetch("./assets/fixture.json");if(!r.ok)throw Error("Demo fixture could not load");fixture=await r.json();}
- if(!demo){try{demo=JSON.parse(sessionStorage.getItem("sentinel-demo-v1"))||structuredClone(fixture)}catch{demo=structuredClone(fixture)}}
+ if(!demo){try{demo=JSON.parse(sessionStorage.getItem("sentinel-demo-v2"))||structuredClone(fixture)}catch{demo=structuredClone(fixture)}}
 }
-function persist(){try{sessionStorage.setItem("sentinel-demo-v1",JSON.stringify(demo))}catch{}}
+function persist(){try{sessionStorage.setItem("sentinel-demo-v2",JSON.stringify(demo))}catch{}}
 function respond(value){return new Response(JSON.stringify(value),{headers:{"Content-Type":"application/json"}})}
 async function api(path,method="GET",payload){
  await ensureDemo();
@@ -23,6 +23,7 @@ async function api(path,method="GET",payload){
   const active=demo.cases.filter(c=>c.status!=="closed"), counts={};active.forEach(c=>counts[c.rule]=(counts[c.rule]||0)+1);
   return respond({summary:{...demo.summary,open_cases:active.length,review_cases:active.filter(c=>c.status==="review").length,high_cases:active.filter(c=>c.severity==="high").length},cases,by_rule:Object.entries(counts).map(([rule,count])=>({rule,count})).sort((a,b)=>b.count-a.count),by_source:demo.by_source})
  }
+ if(p==="/api/pipeline"){if(!["ingest","auditor"].includes(token))throw Error("Ingest or auditor role required");return respond(demo.pipeline)}
  if(p==="/api/audit"){if(token!=="auditor")throw Error("Auditor role required");return respond(demo.audit)}
  if(p==="/api/export"){const columns=["id","title","provider","reference","severity","status","owner","updated_at"];const csv=[columns.join(","),...demo.cases.map(c=>columns.map(k=>'"'+String(c[k]??"").replaceAll('"','""')+'"').join(","))].join("\n");return new Response(csv,{headers:{"Content-Type":"text/csv"}})}
  const matched=p.match(/^\/api\/cases\/([^/]+)(\/action)?$/);
@@ -74,11 +75,12 @@ async function openCase(cid){try{const d=await json("/api/cases/"+encodeURICompo
  }catch(e){report(e)}}
 $("actionForm").onsubmit=async e=>{e.preventDefault();try{await json("/api/cases/"+current.id+"/action","POST",{action:$("action").value,note:$("note").value,revision:current.revision});await load();await openCase(current.id)}catch(err){set("detailError",err.message)}};
 $("closeDetail").onclick=()=>$("detail").close();
+async function demoPipeline(){const d=await json("/api/pipeline"),host=$("demoPipelineMetrics"),body=$("demoPipelineRows");host.replaceChildren();body.replaceChildren();for(const [k,label] of [["attempts","Recorded runs"],["accepted","Accepted"],["rejected","Rejected"],["replays","Replay events"]]){const n=elem("div",undefined,"metric");n.append(elem("span",label),elem("strong",Number(d.metrics[k]).toLocaleString()));host.append(n)}for(const r of d.attempts){const tr=elem("tr");for(const x of [r.id,r.kind,r.status,r.input_count,r.inserted,r.replays,r.new_cases,r.error_code||"—"])tr.append(elem("td",x));body.append(tr)}}
 async function audit(){try{const rows=await json("/api/audit");$("auditRows").replaceChildren();for(const r of rows){const tr=elem("tr");for(const x of [r.at,r.actor,r.action,r.case_id||"—",r.details])tr.append(elem("td",x));tr.lastChild.className="wrap";$("auditRows").append(tr)}}catch(e){report(e)}}
-$("loginForm").onsubmit=async e=>{e.preventDefault();token=$("token").value.trim();try{me=await json("/api/me");$("login").hidden=true;$("workspace").hidden=false;$("signOut").hidden=false;$("reset").hidden=false;set("identity",me.name+" · "+me.role);$("navOverview").hidden=me.role==="ingest";$("navIngest").hidden=me.role!=="ingest";$("navAudit").hidden=me.role!=="auditor";nav(me.role==="ingest"?"ingestion":"overview");if(me.role!=="ingest")await load();else{const host=$("ingestSummary");host.replaceChildren();for(const [label,value] of [["Events",demo.summary.events],["Sources",demo.summary.sources],["References",demo.summary.reconciliation_groups],["Matched",demo.summary.matched_groups]]){const n=elem("div",undefined,"metric");n.append(elem("span",label),elem("strong",value));host.append(n)}renderBars("ingestSources",demo.by_source,"source")}}catch(err){token="";set("authError",err.message)}};
-$("signOut").onclick=()=>location.reload();$("reset").onclick=()=>{if(confirm("Reset all fictional case decisions?")){sessionStorage.removeItem("sentinel-demo-v1");location.reload()}};
+$("loginForm").onsubmit=async e=>{e.preventDefault();token=$("token").value.trim();try{me=await json("/api/me");$("login").hidden=true;$("workspace").hidden=false;$("signOut").hidden=false;$("reset").hidden=false;set("identity",me.name+" · "+me.role);$("navOverview").hidden=me.role==="ingest";$("navIngest").hidden=me.role!=="ingest";$("navAudit").hidden=me.role!=="auditor";nav(me.role==="ingest"?"ingestion":"overview");if(me.role!=="ingest")await load();else{const host=$("ingestSummary");host.replaceChildren();for(const [label,value] of [["Events",demo.summary.events],["Sources",demo.summary.sources],["References",demo.summary.reconciliation_groups],["Matched",demo.summary.matched_groups]]){const n=elem("div",undefined,"metric");n.append(elem("span",label),elem("strong",value));host.append(n)}renderBars("ingestSources",demo.by_source,"source");await demoPipeline()}}catch(err){token="";set("authError",err.message)}};
+$("signOut").onclick=()=>location.reload();$("reset").onclick=()=>{if(confirm("Reset all fictional case decisions?")){sessionStorage.removeItem("sentinel-demo-v2");location.reload()}};
 $("navOverview").onclick=()=>{if(me&&me.role!=="ingest"){nav("overview");load()}};
-$("navIngest").onclick=()=>nav("ingestion");
+$("navIngest").onclick=()=>{nav("ingestion");demoPipeline().catch(report)};
 $("navAudit").onclick=()=>{nav("audit");audit()};
 $("reloadAudit").onclick=audit;$("refresh").onclick=load;$("filter").onchange=load;$("search").onchange=load;
 $("export").onclick=async()=>{try{const r=await api("/api/export"),url=URL.createObjectURL(await r.blob()),a=elem("a");a.href=url;a.download="sentinel-case-snapshot.csv";a.click();URL.revokeObjectURL(url)}catch(e){report(e)}};

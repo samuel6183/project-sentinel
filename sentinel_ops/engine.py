@@ -57,10 +57,10 @@ def canonical(raw):
     if set(raw) - allowed:
         raise ValueError("Unknown event fields")
     source = raw.get("source")
-    if source not in SOURCES:
+    if not isinstance(source, str) or source not in SOURCES:
         raise ValueError("Invalid source")
     status = raw.get("status")
-    if status not in ({"approved", "failed", "pending"} if source in {"ledger", "provider"} else
+    if not isinstance(status, str) or status not in ({"approved", "failed", "pending"} if source in {"ledger", "provider"} else
                       {"complaint"} if source == "support" else {"adjustment"}):
         raise ValueError("Invalid source/status combination")
     value = raw.get("amount_minor", 0)
@@ -94,6 +94,12 @@ CREATE TABLE IF NOT EXISTS cases (
  evidence TEXT NOT NULL, observed INTEGER NOT NULL, owner TEXT,
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS cases_state ON cases(status, severity);
+CREATE TABLE IF NOT EXISTS pipeline_attempts (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, actor TEXT NOT NULL,
+ started_at TEXT NOT NULL, finished_at TEXT NOT NULL, status TEXT NOT NULL,
+ fingerprint TEXT, input_count INTEGER NOT NULL, inserted INTEGER NOT NULL,
+ replays INTEGER NOT NULL, new_cases INTEGER NOT NULL, error_code TEXT);
+CREATE INDEX IF NOT EXISTS pipeline_recent ON pipeline_attempts(finished_at,status);
 CREATE TABLE IF NOT EXISTS audit (
  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL,
  action TEXT NOT NULL, case_id TEXT, details TEXT NOT NULL);
@@ -178,53 +184,105 @@ def refresh(db, provider, reference, asof, anomaly=None):
     return created
 
 
-def ingest(path, rows, actor, anomaly=None, asof=None):
-    if not isinstance(rows, list) or not 1 <= len(rows) <= 1000:
-        raise ValueError("Batch must contain 1–1000 events")
-    asof = asof or now()
-    events = [canonical(row) for row in rows]
-    if any(datetime.fromisoformat(e["timestamp"]) > asof + timedelta(minutes=5) for e in events):
-        raise ValueError("Event timestamp more than five minutes in the future")
+def record_attempt(db, kind, actor, started, status, fingerprint=None, count=0,
+                   inserted=0, replays=0, cases=0, error_code=None):
+    cursor = db.execute("""INSERT INTO pipeline_attempts(
+       kind,actor,started_at,finished_at,status,fingerprint,input_count,
+       inserted,replays,new_cases,error_code) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+       (kind,actor,stamp(started),stamp(now()),status,fingerprint,count,
+        inserted,replays,cases,error_code))
+    return cursor.lastrowid
+
+
+def failed_attempt(path, kind, actor, started, fingerprint, count, code):
     db = connect(path)
     try:
+        with db:
+            record_attempt(db,kind,actor,started,"rejected",fingerprint,count,error_code=code)
+    finally:
+        db.close()
+
+
+def ingest(path, rows, actor, anomaly=None, asof=None):
+    started=now()
+    count=len(rows) if isinstance(rows,list) else 0
+    fingerprint=None
+    asof=asof or started
+    try:
+        if not isinstance(rows,list) or not 1<=count<=1000:
+            raise ValueError("Batch must contain 1–1000 events")
+        events=[canonical(row) for row in rows]
+        records=sorted(json.dumps(e,sort_keys=True,separators=(",",":")) for e in events)
+        fingerprint=hashlib.sha256(("\n".join(records)).encode()).hexdigest()
+        if any(datetime.fromisoformat(e["timestamp"])>asof+timedelta(minutes=5) for e in events):
+            raise ValueError("Event timestamp more than five minutes in the future")
+    except ValueError:
+        failed_attempt(path,"ingest",actor,started,fingerprint,count,"validation_error")
+        raise
+    db=connect(path)
+    try:
         db.execute("BEGIN IMMEDIATE")
-        groups, inserted, duplicates = set(), 0, 0
+        groups,inserted,duplicates=set(),0,0
         for e in events:
-            payload = json.dumps(e, sort_keys=True)
-            old = db.execute("SELECT payload FROM events WHERE event_id=?", (e["event_id"],)).fetchone()
+            payload=json.dumps(e,sort_keys=True)
+            old=db.execute("SELECT payload FROM events WHERE event_id=?",(e["event_id"],)).fetchone()
             if old:
-                if old[0] != payload:
-                    raise ValueError("Event ID conflict: " + e["event_id"])
-                duplicates += 1
+                if old[0]!=payload:raise ValueError("Event ID conflict: "+e["event_id"])
+                duplicates+=1
                 continue
             db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?)",
-                       (e["event_id"], e["source"], e["provider"], e["reference"], e["timestamp"], payload, stamp(asof)))
-            inserted += 1
-            groups.add((e["provider"], e["reference"]))
-        alerts = sum(refresh(db, *g, asof, anomaly) for g in sorted(groups))
-        audit(db, actor, "ingest", inserted=inserted, replays=duplicates, new_cases=alerts)
+                       (e["event_id"],e["source"],e["provider"],e["reference"],e["timestamp"],payload,stamp(asof)))
+            inserted+=1
+            groups.add((e["provider"],e["reference"]))
+        alerts=sum(refresh(db,*g,asof,anomaly) for g in sorted(groups))
+        run_id=record_attempt(db,"ingest",actor,started,"accepted",fingerprint,count,inserted,duplicates,alerts)
+        audit(db,actor,"ingest",inserted=inserted,replays=duplicates,new_cases=alerts,run_id=run_id)
         db.commit()
-        return {"inserted": inserted, "replays": duplicates, "new_cases": alerts}
-    except Exception:
+        return {"inserted":inserted,"replays":duplicates,"new_cases":alerts,"run_id":run_id}
+    except Exception as exc:
         db.rollback()
+        # Error record is committed separately after financial-event rollback.
+        code="event_conflict" if isinstance(exc,ValueError) else "internal_failure"
+        failed_attempt(path,"ingest",actor,started,fingerprint,count,code)
         raise
     finally:
         db.close()
 
 
 def sweep(path, actor, anomaly=None, asof=None):
-    asof = asof or now()
-    db = connect(path)
+    started=now()
+    asof=asof or started
+    db=connect(path)
+    groups=[]
     try:
         db.execute("BEGIN IMMEDIATE")
-        groups = db.execute("SELECT DISTINCT provider, reference FROM events").fetchall()
-        count = sum(refresh(db, *g, asof, anomaly) for g in groups)
-        audit(db, actor, "sweep", groups=len(groups), new_cases=count)
+        groups=db.execute("SELECT DISTINCT provider,reference FROM events").fetchall()
+        count=sum(refresh(db,*g,asof,anomaly) for g in groups)
+        run_id=record_attempt(db,"sweep",actor,started,"accepted",count=len(groups),cases=count)
+        audit(db,actor,"sweep",groups=len(groups),new_cases=count,run_id=run_id)
         db.commit()
-        return {"groups": len(groups), "new_cases": count}
+        return {"groups":len(groups),"new_cases":count,"run_id":run_id}
     except Exception:
         db.rollback()
+        failed_attempt(path,"sweep",actor,started,None,len(groups),"internal_failure")
         raise
+    finally:
+        db.close()
+
+
+def pipeline_status(path, limit=100):
+    db=connect(path)
+    try:
+        metrics=dict(db.execute("""SELECT count(*) attempts,
+          coalesce(sum(status='accepted'),0) accepted,
+          coalesce(sum(status='rejected'),0) rejected,
+          coalesce(sum(inserted),0) inserted,
+          coalesce(sum(replays),0) replays,
+          max(CASE WHEN status='accepted' AND kind='ingest' THEN finished_at END) last_ingest,
+          max(CASE WHEN status='accepted' AND kind='sweep' THEN finished_at END) last_sweep
+          FROM pipeline_attempts""").fetchone())
+        return {"metrics":metrics,"attempts":[dict(r) for r in db.execute(
+            "SELECT * FROM pipeline_attempts ORDER BY id DESC LIMIT ?",(limit,))]}
     finally:
         db.close()
 
