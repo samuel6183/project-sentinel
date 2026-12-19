@@ -1,0 +1,15 @@
+name: Sentinel operations pilot
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  operations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-ops.txt
+      - run: python -m unittest discover -s tests_ops -v
+      - run: node --check sentinel_ops/static/app.js

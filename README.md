@@ -1,6 +1,23 @@
-# Project Sentinel | Financial Transaction Risk Intelligence
+# Project Sentinel | Financial Operations & Risk Intelligence
 
 ![Focus](https://img.shields.io/badge/Focus-Payment%20Risk-17698a) ![Scope](https://img.shields.io/badge/Scope-Simulation%20Research-405c87) ![Stack](https://img.shields.io/badge/Stack-Python-0d766e)
+
+## Sentinel Operations — operational pilot (v0.1)
+
+Sentinel now has a separate, runnable investigation application that consolidates synthetic ledger, provider, support and employee adjustment events. It adds reconciliation signals, an authenticated risk queue, analyst/reviewer disposition, an audit trail and CSV export while retaining all original financial crime research.
+
+**Run the local demo:**
+
+```bash
+pip install -r requirements-ops.txt
+python -m sentinel_ops
+```
+
+Open http://127.0.0.1:8080 and sign in with a role-specific token printed in the terminal. The demo generates 263 fictional events and 62 signals across 120 references. The operational pipeline does not move money or establish fraud. No real provider integrations or production deployment have been validated.
+
+[Operations manual, architecture and security limits](docs/OPERATIONS.md) · [Operations CI](.github/workflows/operations.yml)
+
+## Original research (preserved)
 
 **Explore:** [Research paper](RESEARCH_PAPER.md) · [Model comparison](research/experiment_history.md) · [Run locally](#explore-and-reproduce)
 
