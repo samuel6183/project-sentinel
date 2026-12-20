@@ -2,7 +2,7 @@
 
 ![Focus](https://img.shields.io/badge/Focus-Payment%20Risk-17698a) ![Scope](https://img.shields.io/badge/Scope-Simulation%20Research-405c87) ![Stack](https://img.shields.io/badge/Stack-Python-0d766e)
 
-## Sentinel Operations — operational pilot (v0.3)
+## Sentinel Operations — operational pilot (v0.4)
 
 Sentinel now has a separate, runnable investigation application that consolidates synthetic ledger, provider, support and employee adjustment events. It adds reconciliation signals, an authenticated risk queue, analyst/reviewer disposition, an audit trail and CSV export while retaining all original financial crime research.
 
@@ -11,6 +11,8 @@ Sentinel now has a separate, runnable investigation application that consolidate
 Read-only Paystack and Zendesk sandbox snapshot adapters are now available. They are validated against mocked HTTP fixtures, not live test accounts. [Integration guide](docs/INTEGRATIONS.md).
 
 **Monitored ingestion:** the private inbox runner validates full snapshots, retries transient failures, skips identical acknowledged files and logs accepted/rejected server attempts. [Pipeline operations guide](docs/PIPELINE_OPERATIONS.md).
+
+**New private data ingestion:** upload CSV, Excel or structured PDF statements with column mapping and confirmation, or fetch new transactions from an authorized read-only PostgreSQL view. Run `python -m sentinel_ops --private` to keep test uploads separate from fictional data. [Data source setup and user manual](docs/DATA_SOURCES.md). PostgreSQL integration is designed for authorized normalized append-only test views; no employer database is connected.
 
 **Run the local demo:**
 

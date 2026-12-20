@@ -8,7 +8,8 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from . import engine
+from . import engine, documents, database_source
+from starlette.concurrency import run_in_threadpool
 from .demo import demo_events, demo_anomaly
 
 ROLES = {"analyst", "reviewer", "auditor", "ingest"}
@@ -29,10 +30,11 @@ def load_users():
         seen.add(token)
     return users
 
-def create_app(path=None, users=None, demo=False):
+def create_app(path=None, users=None, demo=False, source_config=None):
     path = Path(path or os.environ.get("SENTINEL_DB", "data/sentinel_ops.sqlite3"))
     users = load_users() if users is None else users
-    app = FastAPI(title="Sentinel Operations", version="0.3.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Sentinel Operations", version="0.4.0", docs_url=None, redoc_url=None)
+    source_config = source_config if source_config is not None else database_source.config_from_env()
     anomaly = demo_anomaly if demo else None
     static = Path(__file__).parent / "static"
     app.mount("/assets", StaticFiles(directory=static), name="assets")
@@ -89,6 +91,74 @@ def create_app(path=None, users=None, demo=False):
         if status and status not in {"open", "investigating", "review", "closed"}:
             raise HTTPException(422, "Unknown case status")
         return engine.snapshot(path, status, search[:100] if search else None)
+
+    async def document_bytes(request):
+        data=bytearray()
+        async for chunk in request.stream():
+            if len(data)+len(chunk)>documents.MAX_BYTES:
+                raise HTTPException(413,"Document exceeds 1 MB")
+            data.extend(chunk)
+        return bytes(data)
+
+    def mapping_config(raw):
+        try:
+            if raw is None or len(raw)>10000:raise ValueError()
+            cfg=json.loads(raw)
+            if not isinstance(cfg,dict):raise ValueError()
+            return cfg
+        except ValueError as exc:raise HTTPException(422,"Valid mapping configuration required") from exc
+
+    @app.post("/api/documents/inspect")
+    async def inspect_document(request: Request, format: str, authorization: str | None = Header(default=None)):
+        identity(authorization,{"ingest"})
+        raw=await document_bytes(request)
+        try:return await run_in_threadpool(documents.inspect,raw,format)
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+    @app.post("/api/documents/preview")
+    async def preview_document(request: Request, format: str, authorization: str | None = Header(default=None),
+                               x_sentinel_mapping: str | None = Header(default=None)):
+        identity(authorization,{"ingest"})
+        raw=await document_bytes(request)
+        try:
+            rows,digest=await run_in_threadpool(documents.normalize,raw,format,mapping_config(x_sentinel_mapping))
+            return {"row_count":len(rows),"digest":digest,"sample":rows[:5]}
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+    @app.post("/api/documents/import")
+    async def import_document(request: Request, format: str, authorization: str | None = Header(default=None),
+                              x_sentinel_mapping: str | None = Header(default=None),
+                              x_sentinel_digest: str | None = Header(default=None)):
+        actor,_=identity(authorization,{"ingest"})
+        raw=await document_bytes(request)
+        try:
+            rows,digest=await run_in_threadpool(documents.normalize,raw,format,mapping_config(x_sentinel_mapping))
+            if not x_sentinel_digest or not hmac.compare_digest(digest,x_sentinel_digest):
+                raise HTTPException(409,"Document or mapping changed; regenerate preview")
+            return await run_in_threadpool(engine.ingest,path,rows,actor,anomaly)
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+    @app.get("/api/source")
+    def source(authorization: str | None = Header(default=None)):
+        identity(authorization,{"ingest","auditor"})
+        return database_source.status(path,source_config)
+
+    @app.post("/api/source/test")
+    def test_source(authorization: str | None = Header(default=None)):
+        identity(authorization,{"ingest"})
+        if not source_config:raise HTTPException(409,"Source database not configured on server")
+        try:
+            rows,_=database_source.fetch(source_config,database_source.checkpoint(path,source_config),1)
+            return {"connected":True,"has_new_rows":bool(rows)}
+        except database_source.SourceError as exc:raise HTTPException(502,str(exc)) from exc
+
+    @app.post("/api/source/sync")
+    def sync_source(authorization: str | None = Header(default=None)):
+        actor,_=identity(authorization,{"ingest"})
+        if not source_config:raise HTTPException(409,"Source database not configured on server")
+        try:return database_source.sync(path,source_config,actor,anomaly)
+        except database_source.SourceError as exc:raise HTTPException(502,str(exc)) from exc
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
     @app.post("/api/events")
     def events(rows: list[dict], authorization: str | None = Header(default=None)):

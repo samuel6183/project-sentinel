@@ -94,6 +94,8 @@ CREATE TABLE IF NOT EXISTS cases (
  evidence TEXT NOT NULL, observed INTEGER NOT NULL, owner TEXT,
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS cases_state ON cases(status, severity);
+CREATE TABLE IF NOT EXISTS db_checkpoints (
+ source_id TEXT PRIMARY KEY, sequence_id INTEGER NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pipeline_attempts (
  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, actor TEXT NOT NULL,
  started_at TEXT NOT NULL, finished_at TEXT NOT NULL, status TEXT NOT NULL,

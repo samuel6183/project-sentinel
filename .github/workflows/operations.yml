@@ -5,12 +5,24 @@ permissions:
 jobs:
   operations:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: sentinel_fixture_only
+          POSTGRES_DB: sentinel_fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      SENTINEL_TEST_POSTGRES_DSN: postgresql://postgres:sentinel_fixture_only@127.0.0.1:5432/sentinel_fixture
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements-ops.txt
+      - run: pip install -r requirements-ops.txt reportlab
       - run: python -m unittest discover -s tests_ops -v
       - run: node --check sentinel_ops/static/app.js
       - run: python -m demo_site.generate_fixture

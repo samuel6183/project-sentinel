@@ -48,13 +48,59 @@ $("actionForm").onsubmit=async e=>{e.preventDefault();try{await json("/api/cases
 $("closeDetail").onclick=()=>$("detail").close();
 async function pipeline(prefix="pipeline"){try{const d=await json("/api/pipeline");const host=$(prefix+"Metrics"),body=$(prefix+"Rows");host.replaceChildren();body.replaceChildren();for(const [k,label] of [["attempts","Recorded runs"],["accepted","Accepted"],["rejected","Rejected"],["replays","Replay events"]]){const n=elem("div",undefined,"metric");n.append(elem("span",label),elem("strong",Number(d.metrics[k]).toLocaleString()));host.append(n)}for(const r of d.attempts){const tr=elem("tr");for(const x of [r.id,r.kind,r.status,r.input_count,r.inserted,r.replays,r.new_cases,r.error_code||"—",r.finished_at])tr.append(elem("td",x));body.append(tr)}}catch(e){report(e)}}
 async function audit(){try{const rows=await json("/api/audit");$("auditRows").replaceChildren();for(const r of rows){const tr=elem("tr");for(const x of [r.at,r.actor,r.action,r.case_id||"—",r.details])tr.append(elem("td",x));tr.lastChild.className="wrap";$("auditRows").append(tr)}}catch(e){report(e)}}
-$("loginForm").onsubmit=async e=>{e.preventDefault();token=$("token").value.trim();try{me=await json("/api/me");$("token").value="";$("login").hidden=true;$("workspace").hidden=false;$("signOut").hidden=false;set("identity",me.name+" · "+me.role);$("navOverview").hidden=me.role==="ingest";$("navIngest").hidden=me.role!=="ingest";$("navAudit").hidden=me.role!=="auditor";$("seedDemo").hidden=!me.demo;nav(me.role==="ingest"?"ingestion":"overview");if(me.role!=="ingest")await load();else await pipeline()}catch(err){token="";set("authError",err.message)}};
+$("loginForm").onsubmit=async e=>{e.preventDefault();token=$("token").value.trim();try{me=await json("/api/me");$("token").value="";$("login").hidden=true;$("workspace").hidden=false;$("signOut").hidden=false;set("identity",me.name+" · "+me.role);$("navOverview").hidden=me.role==="ingest";$("navIngest").hidden=me.role!=="ingest";$("navAudit").hidden=me.role!=="auditor";$("seedDemo").hidden=!me.demo;set("modeLabel",me.demo?"Fictional data only":"Private test pilot");nav(me.role==="ingest"?"ingestion":"overview");if(me.role!=="ingest")await load();else {await pipeline();await databaseStatus()}}catch(err){token="";set("authError",err.message)}};
 $("signOut").onclick=()=>location.reload();
 $("navOverview").onclick=()=>{if(me&&me.role!=="ingest"){nav("overview");load()}};
-$("navIngest").onclick=()=>{nav("ingestion");pipeline()};$("reloadPipeline").onclick=()=>pipeline();
+$("navIngest").onclick=()=>{nav("ingestion");pipeline();databaseStatus()};$("reloadPipeline").onclick=()=>pipeline();
 $("navAudit").onclick=()=>{nav("audit");audit();pipeline("auditPipeline")};
 $("reloadAudit").onclick=()=>{audit();pipeline("auditPipeline")};$("refresh").onclick=load;$("filter").onchange=load;$("search").onchange=load;
 $("export").onclick=async()=>{try{const r=await api("/api/export"),url=URL.createObjectURL(await r.blob()),a=elem("a");a.href=url;a.download="sentinel-case-snapshot.csv";a.click();URL.revokeObjectURL(url)}catch(e){report(e)}};
 async function send(path,payload){try{set("ingestResult",JSON.stringify(await json(path,"POST",payload),null,2))}catch(e){set("ingestResult",e.message)}finally{await pipeline()}}
 $("submitEvents").onclick=()=>{try{send("/api/events",JSON.parse($("payload").value))}catch(e){set("ingestResult","Invalid JSON: "+e.message)}};
 $("seedDemo").onclick=()=>send("/api/demo");$("sweep").onclick=()=>send("/api/sweep");
+
+// Authenticated local-only data source UI. File bytes are not persisted by this client.
+let inspectedFile=null,documentDigest=null;
+const documentInputs={event_id:"Event ID (globally unique)",reference:"Transaction reference",timestamp:"Transaction timestamp",amount_minor:"Transaction amount",source:"Source",provider:"Provider",status:"Final status",currency:"Currency",actor_id:"Staff ID (optional)",approval_reference:"Approval reference (optional)"};
+const defaultsAllowed={source:["ledger","provider","support","staff"],status:["approved","failed","pending","complaint","adjustment"],currency:["KES"]};
+function clearDocumentPreview(){documentDigest=null;$("importDocument").disabled=true;$("documentPreview").replaceChildren();}
+function makeMapping(headers){
+ const host=$("mappingFields");host.replaceChildren();
+ for(const [key,label] of Object.entries(documentInputs)){
+  const wrap=elem("label",label),sel=elem("select");sel.id="map-"+key;
+  const empty=elem("option",["source","provider","status","currency"].includes(key)?"Use explicit default":"Select column");empty.value="";sel.append(empty);
+  for(const h of headers){const o=elem("option",h);o.value=h;sel.append(o)}
+  if(headers.includes(key))sel.value=key;
+  wrap.append(sel);
+  if(["source","provider","status","currency"].includes(key)){
+   let def;
+   if(key==="provider"){def=elem("input");def.placeholder="Enter approved provider ID"}
+   else{def=elem("select");const o=elem("option","Choose default");o.value="";def.append(o);for(const val of defaultsAllowed[key]){const o=elem("option",val);o.value=val;def.append(o)}}
+   def.id="default-"+key;def.hidden=!!sel.value;def.oninput=clearDocumentPreview;wrap.append(def);
+   sel.onchange=()=>{def.hidden=!!sel.value;clearDocumentPreview()};
+  }else sel.onchange=clearDocumentPreview;
+  host.append(wrap);
+ }
+}
+function configDocument(){
+ const mapping={},defaults={};
+ for(const key of Object.keys(documentInputs)){const val=$("map-"+key).value;if(val)mapping[key]=val;else if($("default-"+key)?.value)defaults[key]=$("default-"+key).value}
+ return {mapping,defaults,amount_units:$("amountUnits").value,date_format:$("dateFormat").value,timezone:$("dateTimezone").value}
+}
+function asciiJSON(value){return JSON.stringify(value).replace(/[^\x20-\x7e]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0"));}
+async function docRequest(route,file,config,digest){
+ const format=file.name.split(".").pop().toLowerCase();
+ const headers={Authorization:"Bearer "+token,"Content-Type":"application/octet-stream"};
+ if(config)headers["X-Sentinel-Mapping"]=asciiJSON(config);if(digest)headers["X-Sentinel-Digest"]=digest;
+ const r=await fetch("/api/documents/"+route+"?format="+encodeURIComponent(format),{method:"POST",headers,body:file});
+ if(!r.ok){let msg="Upload request failed ("+r.status+")";try{const p=await r.json();if(typeof p.detail==="string")msg=p.detail}catch{}throw Error(msg)}
+ return r.json();
+}
+$("documentFile").onchange=()=>{inspectedFile=null;$("mappingPanel").hidden=true;clearDocumentPreview();set("documentStatus","")};
+$("inspectDocument").onclick=async()=>{try{const file=$("documentFile").files[0];if(!file)throw Error("Choose a file first");if(file.size>1000000)throw Error("File exceeds 1 MB");clearDocumentPreview();$("mappingPanel").hidden=true;const d=await docRequest("inspect",file);if($("documentFile").files[0]!==file)return;inspectedFile=file;makeMapping(d.headers);$("mappingPanel").hidden=false;set("documentStatus",d.row_count+" data rows found. Map columns and preview before importing.")}catch(e){set("documentStatus",e.message)}};
+for(const id of ["amountUnits","dateFormat","dateTimezone"])$(id).onchange=clearDocumentPreview;
+$("previewDocument").onclick=async()=>{try{if(!inspectedFile)throw Error("Inspect the file");const file=inspectedFile,cfg=configDocument();clearDocumentPreview();const d=await docRequest("preview",file,cfg);if(inspectedFile!==file||JSON.stringify(cfg)!==JSON.stringify(configDocument()))return;documentDigest=d.digest;const host=$("documentPreview");host.append(elem("p",d.row_count+" normalized rows. Check the sample (first 5), then confirm."));const t=elem("pre",JSON.stringify(d.sample,null,2));host.append(t);$("importDocument").disabled=false;set("documentStatus","Preview valid; no records saved.")}catch(e){set("documentStatus",e.message)}};
+$("importDocument").onclick=async()=>{if(!inspectedFile||!documentDigest)return;try{$("importDocument").disabled=true;const r=await docRequest("import",inspectedFile,configDocument(),documentDigest);set("documentStatus","Import accepted: "+r.inserted+" inserted, "+r.replays+" replays, "+r.new_cases+" new cases.");clearDocumentPreview();await pipeline()}catch(e){set("documentStatus",e.message);clearDocumentPreview()}};
+async function databaseStatus(){try{const d=await json("/api/source");const host=$("databaseStatus");host.replaceChildren(elem("p",d.configured?d.kind+" · "+d.source_id+" · "+d.view+" · checkpoint "+d.checkpoint:"Not configured. Set authorized database connection details in the private server environment."));$("testDatabase").disabled=!d.configured;$("syncDatabase").disabled=!d.configured}catch(e){set("databaseResult",e.message)}}
+$("testDatabase").onclick=async()=>{try{set("databaseResult",JSON.stringify(await json("/api/source/test","POST"),null,2))}catch(e){set("databaseResult",e.message)}};
+$("syncDatabase").onclick=async()=>{try{set("databaseResult",JSON.stringify(await json("/api/source/sync","POST"),null,2))}catch(e){set("databaseResult",e.message)}finally{await databaseStatus();await pipeline()}};
